@@ -1,0 +1,21 @@
+databaseChangeLog:
+  # Phase 1: Create new ledger tables
+  - include:
+      file: db/changelog/V1_1_create_payment_tables.yaml
+      relativeToChangelogFile: false
+
+  # Phase 2: Backfill existing repayment data
+  - include:
+      file: db/changelog/V1_2_backfill_payment_data.yaml
+      relativeToChangelogFile: false
+
+  # Phase 3: Add backward compatibility links
+  - include:
+      file: db/changelog/V1_3_add_backward_links.yaml
+      relativeToChangelogFile: false
+
+  # Phase 4: Fix existing DOUBLE columns to DECIMAL
+  - include:
+      file: db/changelog/V1_4_fix_double_to_decimal.yaml
+      relativeToChangelogFile: false
+

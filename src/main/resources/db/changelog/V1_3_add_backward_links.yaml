@@ -1,0 +1,100 @@
+databaseChangeLog:
+  # Add payment_id column to repayments table (for backward linking)
+  - changeSet:
+      id: 12-add-payment-id-to-repayments
+      author: ashutosh
+      comment: "Add payment_id column to repayments for backward compatibility"
+      changes:
+        - addColumn:
+            tableName: repayments
+            columns:
+              - column:
+                  name: payment_id
+                  type: BIGINT
+                  constraints:
+                    nullable: true
+      rollback:
+        - dropColumn:
+            tableName: repayments
+            columnName: payment_id
+
+  # Update existing repayments with payment_id
+  - changeSet:
+      id: 13-link-repayments-to-payments
+      author: ashutosh
+      comment: "Link existing repayments to their corresponding payments"
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              UPDATE repayments r
+              SET payment_id = p.id
+              FROM payments p
+              WHERE (
+                r.transaction_id = p.external_txn_id
+                OR 
+                r.transaction_id LIKE p.external_txn_id || '-P%'
+              )
+              AND r.payment_id IS NULL;
+      rollback:
+        - sql:
+            sql: UPDATE repayments SET payment_id = NULL WHERE payment_id IS NOT NULL;
+
+  # Add foreign key from repayments to payments
+  - changeSet:
+      id: 14-add-repayment-payment-fk
+      author: ashutosh
+      comment: "Add foreign key from repayments to payments"
+      changes:
+        - addForeignKeyConstraint:
+            baseTableName: repayments
+            baseColumnNames: payment_id
+            constraintName: fk_repayment_payment
+            referencedTableName: payments
+            referencedColumnNames: id
+            onDelete: SET NULL
+            onUpdate: CASCADE
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableName: repayments
+            constraintName: fk_repayment_payment
+
+  # Create backward-compatible view (optional but recommended)
+  - changeSet:
+      id: 15-create-payment-summary-view
+      author: ashutosh
+      comment: "Create view for backward-compatible payment queries"
+      changes:
+        - createView:
+            viewName: v_payment_summary
+            replaceIfExists: true
+            fullDefinition: false
+            selectQuery: |
+              SELECT
+                p.id AS payment_id,
+                p.external_txn_id AS transaction_id,
+                p.loan_id,
+                p.amount_total,
+                p.payment_date,
+                p.mode,
+                p.created_at,
+                COUNT(pa.id) AS allocation_count,
+                COALESCE(SUM(pa.amount_applied), 0) AS total_allocated
+              FROM payments p
+              LEFT JOIN payment_allocations pa ON p.id = pa.payment_id
+              GROUP BY p.id, p.external_txn_id, p.loan_id,
+                       p.amount_total, p.payment_date, p.mode, p.created_at
+      rollback:
+        - dropView:
+            viewName: v_payment_summary
+
+  # Tag successful completion
+  - changeSet:
+      id: 16-tag-migration-complete
+      author: ashutosh
+      comment: "Tag database after successful ledger migration"
+      tagDatabase:
+        tag: ledger-migration-complete
+      rollback:
+        - empty
+

@@ -1,0 +1,250 @@
+databaseChangeLog:
+  # Tag database state before migration (for rollback)
+  - changeSet:
+      id: tag-pre-ledger-migration
+      author: ashutosh
+      tagDatabase:
+        tag: pre-ledger-migration
+      rollback:
+        - empty
+
+  # Create payments table
+  - changeSet:
+      id: 1-create-payments-table
+      author: ashutosh
+      comment: "Create payments table for ledger-style payment tracking"
+      changes:
+        - createTable:
+            tableName: payments
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_payments
+                    nullable: false
+              - column:
+                  name: external_txn_id
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: loan_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amount_total
+                  type: DECIMAL(15,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payment_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: mode
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  constraints:
+                    nullable: false
+                  defaultValueComputed: CURRENT_TIMESTAMP
+      rollback:
+        - dropTable:
+            tableName: payments
+            cascadeConstraints: true
+
+  # Add unique constraint on external_txn_id
+  - changeSet:
+      id: 2-add-external-txn-unique-constraint
+      author: ashutosh
+      comment: "Add unique constraint on external_txn_id for idempotency"
+      changes:
+        - addUniqueConstraint:
+            tableName: payments
+            columnNames: external_txn_id
+            constraintName: uk_external_txn_id
+      rollback:
+        - dropUniqueConstraint:
+            tableName: payments
+            constraintName: uk_external_txn_id
+
+  # Add foreign key to loan_accounts
+  - changeSet:
+      id: 3-add-payment-loan-fk
+      author: ashutosh
+      comment: "Add foreign key from payments to loan_accounts"
+      changes:
+        - addForeignKeyConstraint:
+            baseTableName: payments
+            baseColumnNames: loan_id
+            constraintName: fk_payment_loan
+            referencedTableName: loan_accounts
+            referencedColumnNames: id
+            onDelete: RESTRICT
+            onUpdate: CASCADE
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableName: payments
+            constraintName: fk_payment_loan
+
+  # Create indexes on payments table
+  - changeSet:
+      id: 4-create-payment-indexes
+      author: ashutosh
+      comment: "Create performance indexes on payments table"
+      changes:
+        - createIndex:
+            indexName: idx_external_txn
+            tableName: payments
+            columns:
+              - column:
+                  name: external_txn_id
+        - createIndex:
+            indexName: idx_payment_loan_id
+            tableName: payments
+            columns:
+              - column:
+                  name: loan_id
+        - createIndex:
+            indexName: idx_payment_date
+            tableName: payments
+            columns:
+              - column:
+                  name: payment_date
+      rollback:
+        - dropIndex:
+            indexName: idx_external_txn
+            tableName: payments
+        - dropIndex:
+            indexName: idx_payment_loan_id
+            tableName: payments
+        - dropIndex:
+            indexName: idx_payment_date
+            tableName: payments
+
+  # Create payment_allocations table
+  - changeSet:
+      id: 5-create-payment-allocations-table
+      author: ashutosh
+      comment: "Create payment_allocations table for tracking payment distribution"
+      changes:
+        - createTable:
+            tableName: payment_allocations
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_payment_allocations
+                    nullable: false
+              - column:
+                  name: payment_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: installment_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amount_applied
+                  type: DECIMAL(15,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: balance_after_installment
+                  type: DECIMAL(15,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: allocation_index
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            tableName: payment_allocations
+            cascadeConstraints: true
+
+  # Add unique constraint on payment_id + allocation_index
+  - changeSet:
+      id: 6-add-allocation-unique-constraint
+      author: ashutosh
+      comment: "Ensure unique allocation index per payment"
+      changes:
+        - addUniqueConstraint:
+            tableName: payment_allocations
+            columnNames: payment_id, allocation_index
+            constraintName: uk_payment_allocation_index
+      rollback:
+        - dropUniqueConstraint:
+            tableName: payment_allocations
+            constraintName: uk_payment_allocation_index
+
+  # Add foreign keys for payment_allocations
+  - changeSet:
+      id: 7-add-allocation-foreign-keys
+      author: ashutosh
+      comment: "Add foreign keys for payment_allocations table"
+      changes:
+        - addForeignKeyConstraint:
+            baseTableName: payment_allocations
+            baseColumnNames: payment_id
+            constraintName: fk_allocation_payment
+            referencedTableName: payments
+            referencedColumnNames: id
+            onDelete: CASCADE
+            onUpdate: CASCADE
+        - addForeignKeyConstraint:
+            baseTableName: payment_allocations
+            baseColumnNames: installment_id
+            constraintName: fk_allocation_installment
+            referencedTableName: installments
+            referencedColumnNames: id
+            onDelete: RESTRICT
+            onUpdate: CASCADE
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableName: payment_allocations
+            constraintName: fk_allocation_payment
+        - dropForeignKeyConstraint:
+            baseTableName: payment_allocations
+            constraintName: fk_allocation_installment
+
+  # Create indexes on payment_allocations table
+  - changeSet:
+      id: 8-create-allocation-indexes
+      author: ashutosh
+      comment: "Create performance indexes on payment_allocations table"
+      changes:
+        - createIndex:
+            indexName: idx_alloc_payment_id
+            tableName: payment_allocations
+            columns:
+              - column:
+                  name: payment_id
+        - createIndex:
+            indexName: idx_alloc_installment_id
+            tableName: payment_allocations
+            columns:
+              - column:
+                  name: installment_id
+      rollback:
+        - dropIndex:
+            indexName: idx_alloc_payment_id
+            tableName: payment_allocations
+        - dropIndex:
+            indexName: idx_alloc_installment_id
+            tableName: payment_allocations
+

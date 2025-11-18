@@ -1,0 +1,138 @@
+databaseChangeLog:
+  # Backfill: Create Payment records from existing Repayments
+  - changeSet:
+      id: 9-backfill-payments-from-repayments
+      author: ashutosh
+      comment: "Migrate existing repayment records to new payments table"
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: payments
+        - tableExists:
+            tableName: repayments
+      changes:
+        - sql:
+            dbms: postgresql
+            splitStatements: false
+            sql: |
+              -- Insert into payments (one payment per unique transaction_id)
+              -- Handle cases where transaction_id might have suffixes like -P2, -P3
+              INSERT INTO payments (
+                external_txn_id,
+                loan_id,
+                amount_total,
+                payment_date,
+                mode,
+                created_at
+              )
+              SELECT
+                -- Extract base transaction ID (remove -P2, -P3 suffixes)
+                CASE 
+                  WHEN r.transaction_id LIKE '%-P%' THEN 
+                    SUBSTRING(r.transaction_id FROM 1 FOR POSITION('-P' IN r.transaction_id) - 1)
+                  ELSE r.transaction_id
+                END AS base_txn_id,
+                i.loan_id,
+                SUM(r.amount) AS amount_total,
+                MIN(r.payment_date) AS payment_date,
+                MAX(r.mode) AS mode,
+                MIN(COALESCE(r.payment_date, CURRENT_TIMESTAMP)) AS created_at
+              FROM repayments r
+              INNER JOIN installments i ON r.installment_id = i.id
+              WHERE r.transaction_id IS NOT NULL
+              GROUP BY 
+                CASE 
+                  WHEN r.transaction_id LIKE '%-P%' THEN 
+                    SUBSTRING(r.transaction_id FROM 1 FOR POSITION('-P' IN r.transaction_id) - 1)
+                  ELSE r.transaction_id
+                END,
+                i.loan_id
+              ON CONFLICT (external_txn_id) DO NOTHING;
+      rollback:
+        - sql:
+            sql: |
+              -- Delete backfilled payment records (only those from migration)
+              DELETE FROM payments
+              WHERE external_txn_id IN (
+                SELECT DISTINCT 
+                  CASE 
+                    WHEN transaction_id LIKE '%-P%' THEN 
+                      SUBSTRING(transaction_id FROM 1 FOR POSITION('-P' IN transaction_id) - 1)
+                    ELSE transaction_id
+                  END
+                FROM repayments
+                WHERE transaction_id IS NOT NULL
+              );
+
+  # Backfill: Create PaymentAllocation records
+  - changeSet:
+      id: 10-backfill-payment-allocations
+      author: ashutosh
+      comment: "Create payment allocation records from existing repayments"
+      preConditions:
+        - onFail: MARK_RAN
+        - tableExists:
+            tableName: payment_allocations
+      changes:
+        - sql:
+            dbms: postgresql
+            splitStatements: false
+            sql: |
+              -- Insert payment allocations for each repayment
+              INSERT INTO payment_allocations (
+                payment_id,
+                installment_id,
+                amount_applied,
+                balance_after_installment,
+                allocation_index
+              )
+              SELECT
+                p.id AS payment_id,
+                r.installment_id,
+                r.amount AS amount_applied,
+                COALESCE(r.balance_after_payment, 0) AS balance_after_installment,
+                -- Calculate allocation index based on order
+                ROW_NUMBER() OVER (
+                  PARTITION BY p.id 
+                  ORDER BY i.installment_number, r.payment_date
+                ) - 1 AS allocation_index
+              FROM repayments r
+              INNER JOIN installments i ON r.installment_id = i.id
+              INNER JOIN payments p ON p.external_txn_id = (
+                CASE 
+                  WHEN r.transaction_id LIKE '%-P%' THEN 
+                    SUBSTRING(r.transaction_id FROM 1 FOR POSITION('-P' IN r.transaction_id) - 1)
+                  ELSE r.transaction_id
+                END
+              )
+              WHERE r.transaction_id IS NOT NULL
+              ON CONFLICT DO NOTHING;
+      rollback:
+        - sql:
+            sql: |
+              -- Delete backfilled allocation records
+              DELETE FROM payment_allocations
+              WHERE payment_id IN (
+                SELECT p.id FROM payments p
+                WHERE p.external_txn_id IN (
+                  SELECT DISTINCT 
+                    CASE 
+                      WHEN transaction_id LIKE '%-P%' THEN 
+                        SUBSTRING(transaction_id FROM 1 FOR POSITION('-P' IN transaction_id) - 1)
+                      ELSE transaction_id
+                    END
+                  FROM repayments
+                  WHERE transaction_id IS NOT NULL
+                )
+              );
+
+  # Tag after successful backfill
+  - changeSet:
+      id: 11-tag-post-backfill
+      author: ashutosh
+      comment: "Tag database after successful backfill"
+      tagDatabase:
+        tag: post-backfill-migration
+      rollback:
+        - empty
+

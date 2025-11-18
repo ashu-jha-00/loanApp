@@ -1,0 +1,135 @@
+databaseChangeLog:
+  # Fix existing DOUBLE columns to DECIMAL(15,2) for monetary values
+  
+  - changeSet:
+      id: 17-convert-charges-amount-to-decimal
+      author: ashutosh
+      comment: "Convert charges.amount from DOUBLE to DECIMAL(15,2)"
+      changes:
+        - modifyDataType:
+            tableName: charges
+            columnName: amount
+            newDataType: DECIMAL(15,2)
+      rollback:
+        - modifyDataType:
+            tableName: charges
+            columnName: amount
+            newDataType: DOUBLE PRECISION
+
+  - changeSet:
+      id: 18-convert-interest-rate-to-decimal
+      author: ashutosh
+      comment: "Convert interest_rates.base_rate from DOUBLE to DECIMAL(5,2)"
+      changes:
+        - modifyDataType:
+            tableName: interest_rates
+            columnName: base_rate
+            newDataType: DECIMAL(5,2)
+      rollback:
+        - modifyDataType:
+            tableName: interest_rates
+            columnName: base_rate
+            newDataType: DOUBLE PRECISION
+
+  - changeSet:
+      id: 19-convert-loan-principal-to-decimal
+      author: ashutosh
+      comment: "Convert loan_accounts.principal from DOUBLE to DECIMAL(15,2)"
+      changes:
+        - modifyDataType:
+            tableName: loan_accounts
+            columnName: principal
+            newDataType: DECIMAL(15,2)
+      rollback:
+        - modifyDataType:
+            tableName: loan_accounts
+            columnName: principal
+            newDataType: DOUBLE PRECISION
+
+  - changeSet:
+      id: 20-convert-installment-columns-to-decimal
+      author: ashutosh
+      comment: "Convert installments columns from DOUBLE to DECIMAL(15,2)"
+      changes:
+        - modifyDataType:
+            tableName: installments
+            columnName: principal_component
+            newDataType: DECIMAL(15,2)
+        - modifyDataType:
+            tableName: installments
+            columnName: interest_component
+            newDataType: DECIMAL(15,2)
+        - modifyDataType:
+            tableName: installments
+            columnName: total_amount
+            newDataType: DECIMAL(15,2)
+        - modifyDataType:
+            tableName: installments
+            columnName: balance_remaining
+            newDataType: DECIMAL(15,2)
+      rollback:
+        - modifyDataType:
+            tableName: installments
+            columnName: principal_component
+            newDataType: DOUBLE PRECISION
+        - modifyDataType:
+            tableName: installments
+            columnName: interest_component
+            newDataType: DOUBLE PRECISION
+        - modifyDataType:
+            tableName: installments
+            columnName: total_amount
+            newDataType: DOUBLE PRECISION
+        - modifyDataType:
+            tableName: installments
+            columnName: balance_remaining
+            newDataType: DOUBLE PRECISION
+
+  - changeSet:
+      id: 21-convert-repayment-columns-to-decimal
+      author: ashutosh
+      comment: "Convert repayments columns from DOUBLE to DECIMAL(15,2)"
+      changes:
+        - modifyDataType:
+            tableName: repayments
+            columnName: amount
+            newDataType: DECIMAL(15,2)
+        - modifyDataType:
+            tableName: repayments
+            columnName: balance_after_payment
+            newDataType: DECIMAL(15,2)
+      rollback:
+        - modifyDataType:
+            tableName: repayments
+            columnName: amount
+            newDataType: DOUBLE PRECISION
+        - modifyDataType:
+            tableName: repayments
+            columnName: balance_after_payment
+            newDataType: DOUBLE PRECISION
+
+  - changeSet:
+      id: 21a-convert-stepped-rates-to-decimal
+      author: ashutosh
+      comment: "Convert stepped_rates.rate from DOUBLE to DECIMAL(5,2)"
+      changes:
+        - modifyDataType:
+            tableName: stepped_rates
+            columnName: rate
+            newDataType: DECIMAL(5,2)
+      rollback:
+        - modifyDataType:
+            tableName: stepped_rates
+            columnName: rate
+            newDataType: DOUBLE PRECISION          
+
+# Tag completion of schema fixes
+  - changeSet:
+      id: 22-tag-schema-fix-complete
+      author: ashutosh
+      comment: "Tag database after converting DOUBLE to DECIMAL"
+      tagDatabase:
+        tag: schema-decimal-migration-complete
+      rollback:
+        - empty
+
